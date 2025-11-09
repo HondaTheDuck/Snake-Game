@@ -1,0 +1,1 @@
+Oh wow youre reading the read me thats cool anyways uh you move with W A S D or Arrow Keys eat apples to be big and win or something uh you can change colors of stuff you can change your speed and grid size and you can change the amount of apples and you can- nope thats it have a fun fun game fun time fun fun :D
