@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Snake Game</title>
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, #0d1520 0%, #060c12 100%);
+      font-family: system-ui, sans-serif;
+      color: #fff;
+      overflow: hidden;
+    }
+    canvas {
+      background: #06121a;
+      border-radius: 10px;
+      box-shadow: 0 0 30px rgba(0,0,0,0.6);
+      cursor: pointer;
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,0.5);
+      backdrop-filter: blur(6px);
+      flex-direction: column;
+      gap: 12px;
+      transition: opacity 0.3s;
+    }
+    .hidden { display: none; }
+    .panel {
+      background: rgba(255,255,255,0.05);
+      padding: 24px 32px;
+      border-radius: 14px;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+      text-align: center;
+      min-width: 260px;
+    }
+    h1 { margin-top: 0; font-size: 22px; }
+    .btn {
+      background: #0b2b3a;
+      border: 0;
+      color: #e6f6ff;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 15px;
+      transition: background 0.2s;
+    }
+    .btn:hover { background: #114459; }
+    input[type=color], input[type=range], input[type=number] {
+      width: 100%;
+      margin-top: 4px;
+      margin-bottom: 10px;
+    }
+    label { font-size: 13px; color: #c9d4e1; }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="480" height="480"></canvas>
+
+  <div id="overlay-end" class="overlay hidden">
+    <div class="panel">
+      <h1>Game Over</h1>
+      <p id="final-score">Score: 0</p>
+      <p id="high-score">High Score: 0</p>
+      <button id="restart-btn" class="btn">Restart</button>
+      <button id="options-btn" class="btn">Options</button>
+    </div>
+  </div>
+
+  <div id="overlay-options" class="overlay hidden">
+    <div class="panel" id="main-options-panel">
+      <h1>Options</h1>
+      <label>Grid Size</label>
+      <input type="range" id="gridSize" min="10" max="30" value="20">
+      <label>Speed</label>
+      <input type="range" id="speed" min="4" max="20" value="10">
+      <label>Number of Apples (1-10)</label>
+      <input type="number" id="appleCount" min="1" max="10" value="1">
+      <button id="color-options-btn" class="btn">Color Options</button>
+      <button id="save-main-options" class="btn">Save & Restart</button>
+    </div>
+    <div class="panel hidden" id="color-options-panel">
+      <h1>Color Options</h1>
+      <label>Snake Color</label>
+      <input type="color" id="snakeColor" value="#ffd800">
+      <label>Apple Color</label>
+      <input type="color" id="appleColor" value="#ff5a5a">
+      <label>Eye Color</label>
+      <input type="color" id="eyeColor" value="#000000">
+      <label>Background Color</label>
+      <input type="color" id="bgColor" value="#06121a">
+      <label>Grid Line Color</label>
+      <input type="color" id="gridColor" value="rgba(255,255,255,0.02)">
+      <button id="save-color-options" class="btn">Save & Restart</button>
+      <button id="back-options" class="btn">Back</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    let grid = 20;
+    let cellSize = canvas.width / grid;
+    let snakeColor = '#ffd800';
+    let appleColor = '#ff5a5a';
+    let eyeColor = '#000000';
+    let bgColor = '#06121a';
+    let gridColor = 'rgba(255,255,255,0.02)';
+    let speed = 10;
+    let appleCount = 1;
+
+    let snake, dir, nextDir, apples, score, high, running, dead, waitingStart;
+    let pulseToggle = false;
+    let lastPulse = 0;
+
+    const overlayEnd = document.getElementById('overlay-end');
+    const overlayOptions = document.getElementById('overlay-options');
+    const mainOptionsPanel = document.getElementById('main-options-panel');
+    const colorOptionsPanel = document.getElementById('color-options-panel');
+    const scoreEl = document.getElementById('final-score');
+    const highEl = document.getElementById('high-score');
+
+    function reset() {
+      snake = [{x:Math.floor(grid/2), y:Math.floor(grid/2)}];
+      dir = {x:0,y:0};
+      nextDir = {x:0,y:0};
+      score = 0;
+      dead = false;
+      running = true;
+      waitingStart = true;
+      pulseToggle = false;
+      lastPulse = performance.now();
+      apples = [];
+      for(let i=0;i<appleCount;i++) spawnApple();
+      overlayEnd.classList.add('hidden');
+      overlayOptions.classList.add('hidden');
+      mainOptionsPanel.classList.remove('hidden');
+      colorOptionsPanel.classList.add('hidden');
+    }
+
+    function spawnApple() {
+      while(true){
+        const x = Math.floor(Math.random()*grid);
+        const y = Math.floor(Math.random()*grid);
+        if(!snake.some(p=>p.x===x && p.y===y) && !apples.some(a=>a.x===x && a.y===y)) {
+          apples.push({x,y});
+          return;
+        }
+      }
+    }
+
+    function drawRect(x,y,color){
+      ctx.fillStyle = color;
+      ctx.fillRect(x*cellSize, y*cellSize, cellSize, cellSize);
+    }
+
+    function drawHead(p){
+      const cx = p.x*cellSize;
+      const cy = p.y*cellSize;
+      ctx.fillStyle = pulseToggle && waitingStart ? '#a020f0' : snakeColor;
+      ctx.fillRect(cx, cy, cellSize, cellSize);
+
+      ctx.fillStyle = eyeColor;
+      let ex1=0,ey1=0,ex2=0,ey2=0;
+      const margin = cellSize*0.2;
+      if(dir.x===0 && dir.y===0){dir={x:0,y:-1}}
+      if(dir.x===1){ ex1=cy+margin; ey1=cx+cellSize-margin*2; ex2=cy+cellSize-margin; ey2=cx+cellSize-margin*2; }
+      else if(dir.x===-1){ ex1=cy+margin; ey1=cx+margin; ex2=cy+cellSize-margin; ey2=cx+margin; }
+      else if(dir.y===1){ ex1=cy+cellSize-margin*2; ey1=cx+margin; ex2=cy+cellSize-margin*2; ey2=cx+cellSize-margin; }
+      else{ ex1=cy+margin; ey1=cx+margin; ex2=cy+margin; ey2=cx+cellSize-margin; }
+      ctx.beginPath(); ctx.arc(ey1, ex1, Math.max(2,cellSize*0.1), 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ey2, ex2, Math.max(2,cellSize*0.1), 0, Math.PI*2); ctx.fill();
+    }
+
+    function draw(){
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.strokeStyle = gridColor;
+      for(let i=1;i<grid;i++){
+        const p=i*cellSize;
+        ctx.beginPath();ctx.moveTo(p,0);ctx.lineTo(p,canvas.height);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(0,p);ctx.lineTo(canvas.width,p);ctx.stroke();
+      }
+      for(const apple of apples) drawRect(apple.x,apple.y,appleColor);
+      for(let i=0;i<snake.length-1;i++){ drawRect(snake[i].x, snake[i].y, snakeColor); }
+      drawHead(snake[snake.length-1]);
+    }
+
+    function step(){
+      if(waitingStart) return;
+      const nd = nextDir;
+      if(!(nd.x===-dir.x && nd.y===-dir.y)) dir = nd.x||nd.y?nd:dir;
+      const head={...snake[snake.length-1]};
+      head.x+=dir.x;head.y+=dir.y;
+      if(head.x<0||head.x>=grid||head.y<0||head.y>=grid||snake.some(p=>p.x===head.x&&p.y===head.y)){
+        gameOver();return;
+      }
+      let ateApple = false;
+      for(let i=apples.length-1;i>=0;i--){
+        if(head.x===apples[i].x && head.y===apples[i].y){
+          score++;
+          if(score>high){high=score;localStorage.setItem('snake_high',high);}
+          apples.splice(i,1);
+          spawnApple();
+          ateApple = true;
+        }
+      }
+      snake.push(head); // always add new head
+      if(!ateApple){
+        snake.shift(); // remove tail only if not eating apple
+      }
+    }
+
+    function gameOver(){
+      running=false;
+      dead=true;
+      waitingStart=false;
+      scoreEl.textContent='Score: '+score;
+      highEl.textContent='High Score: '+high;
+      overlayEnd.classList.remove('hidden');
+    }
+
+    function loop(now){
+      if(waitingStart){
+        if(now - lastPulse > 100){ pulseToggle = !pulseToggle; lastPulse = now; }
+      }
+      if(!running){draw();requestAnimationFrame(loop);return;}
+      if(!loop.last||now-loop.last>1000/speed){
+        loop.last=now;
+        step();draw();
+      } else draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener('keydown',e=>{
+      const k=e.key.toLowerCase();
+      const map={arrowup:{x:0,y:-1},w:{x:0,y:-1},arrowdown:{x:0,y:1},s:{x:0,y:1},arrowleft:{x:-1,y:0},a:{x:-1,y:0},arrowright:{x:1,y:0},d:{x:1,y:0}};
+      if(map[k]){
+        nextDir=map[k];
+        if(waitingStart){ waitingStart=false; }
+      }
+    });
+
+    document.getElementById('restart-btn').onclick=()=>{ reset(); draw(); };
+    document.getElementById('options-btn').onclick=()=>{ overlayEnd.classList.add('hidden'); overlayOptions.classList.remove('hidden'); mainOptionsPanel.classList.remove('hidden'); colorOptionsPanel.classList.add('hidden'); };
+    document.getElementById('color-options-btn').onclick=()=>{ mainOptionsPanel.classList.add('hidden'); colorOptionsPanel.classList.remove('hidden'); };
+    document.getElementById('back-options').onclick=()=>{ mainOptionsPanel.classList.remove('hidden'); colorOptionsPanel.classList.add('hidden'); };
+
+    function saveOptions(){
+      snakeColor=document.getElementById('snakeColor').value;
+      appleColor=document.getElementById('appleColor').value;
+      eyeColor=document.getElementById('eyeColor').value;
+      bgColor=document.getElementById('bgColor').value;
+      gridColor=document.getElementById('gridColor').value;
+      grid=+document.getElementById('gridSize').value;
+      speed=+document.getElementById('speed').value;
+      appleCount=Math.min(10,Math.max(1,+document.getElementById('appleCount').value));
+      cellSize=canvas.width/grid;
+      reset();draw();
+    }
+
+    document.getElementById('save-main-options').onclick=saveOptions;
+    document.getElementById('save-color-options').onclick=saveOptions;
+
+    function init(){
+      high=+localStorage.getItem('snake_high')||0;
+      reset();draw();requestAnimationFrame(loop);
+    }
+
+    canvas.addEventListener('click',()=>{canvas.focus();});
+    init();
+  </script>
+</body>
+</html>
